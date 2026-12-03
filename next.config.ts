@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // /api/image reads public/ by a runtime path, so tracing would pack all of it (236 MB; Vercel allows 250 MB)
+  outputFileTracingExcludes: {
+    "/api/image": ["./public/**/*", "./node_modules/@img/sharp-wasm32/**/*"],
+  },
+
   // Allow mobile and LAN devices to connect to Next.js dev server without cross-origin warnings
   allowedDevOrigins: [
     "172.22.5.127",

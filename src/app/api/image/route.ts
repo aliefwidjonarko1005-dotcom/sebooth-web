@@ -84,10 +84,14 @@ function getDiskCacheDir(): string | null {
 
 const diskCacheDir = getDiskCacheDir()
 
+// public/ is not in the Vercel function bundle (size limit, next.config.ts): there our own files come from the CDN.
+// Fixed www host: fetch refuses redirects, and the request Host header is not trusted.
+const SITE_ORIGIN = 'https://www.sebooth.in'
+
 async function fetchSource(url: string): Promise<{ buffer: Buffer; contentType: string }> {
   const targetUrl = url.startsWith('http')
     ? url
-    : new URL(url.startsWith('/') ? url : `/${url}`, 'http://127.0.0.1:3000').toString()
+    : `${SITE_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}` // concatenated: new URL(path, base) lets "/<tab>/host" change the host
 
   const res = await fetch(targetUrl, {
     signal: AbortSignal.timeout(8000),
