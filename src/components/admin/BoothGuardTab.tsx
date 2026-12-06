@@ -227,6 +227,18 @@ export default function BoothGuardTab({ isSuper, flash }: { isSuper: boolean; fl
                     </p>
                   )}
                   {(() => {
+                    // Remaining prints of a DNP printer (DS-RX1), read by the booth every minute
+                    const p = st.paper as { remaining?: number; at?: number } | null | undefined
+                    if (!p || typeof p.remaining !== 'number') return null
+                    const low = p.remaining < 50
+                    return (
+                      <p className={`text-sm mt-1 font-bold ${low ? 'text-red-600' : 'text-[#1A1A1A]'}`}>
+                        Kertas {p.remaining} lembar (±{p.remaining * 2} strip){low ? ' · segera ganti roll' : ''}
+                        <span className="font-normal text-[11px] text-[#1A1A1A]/50"> · dibaca {ago(p.at ? new Date(p.at).toISOString() : null)}</span>
+                      </p>
+                    )
+                  })()}
+                  {(() => {
                     const u = st.update as { state?: string; version?: string; error?: string } | undefined
                     if (!u || !u.state || u.state === 'idle') return null
                     return (
