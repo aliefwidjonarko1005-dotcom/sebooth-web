@@ -84,6 +84,8 @@ export async function POST(req: NextRequest) {
     return signedJson(PATH, { deviceId, counter, status: "locked", lockReason: "clone", commands: [], serverTime: Date.now() });
   }
 
+  if (status) await noteDaily(svc, device.id, status as Record<string, unknown>);
+
   const acks = Array.isArray(body.acks) ? body.acks.slice(0, 50) : [];
   for (const ack of acks) {
     if (!ack || typeof ack.id !== "string" || !UUID.test(ack.id)) continue;
@@ -110,4 +112,21 @@ export async function POST(req: NextRequest) {
     commands: commands || [],
     serverTime: Date.now(),
   });
+}
+
+/** One row per booth per day (booth_daily): sessions and paper, for the booth report page. Never fails the heartbeat. */
+async function noteDaily(svc: NonNullable<ReturnType<typeof guardServiceClient>>, deviceId: string, status: Record<string, unknown>) {
+  const day =
+    typeof status.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(status.day)
+      ? status.day
+      : new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+  const sessions = Number.isSafeInteger(status.sessionsToday) ? Number(status.sessionsToday) : 0;
+  const paper = (status.paper as { remaining?: unknown } | null)?.remaining;
+  const { error } = await svc.rpc("booth_daily_note", {
+    p_device: deviceId,
+    p_day: day,
+    p_sessions: Math.min(Math.max(sessions, 0), 100000),
+    p_paper: Number.isSafeInteger(paper) ? paper : null,
+  });
+  if (error) console.warn("[heartbeat] booth_daily_note failed:", error.message);
 }

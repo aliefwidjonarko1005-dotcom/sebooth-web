@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { Bell, Download, KeyRound, Lock, Power, RefreshCw, ShieldCheck, Trash2, Unlock, Wrench } from 'lucide-react'
 import { canonicalJSON, COMMAND_TTL_MS, type BoothAction, type BoothCommand } from '@/lib/boothGuardShared'
@@ -212,7 +213,7 @@ export default function BoothGuardTab({ isSuper, flash }: { isSuper: boolean; fl
                 <div>
                   <div className="flex items-center gap-2">
                     <span className={`w-2.5 h-2.5 rounded-full ${online ? 'bg-emerald-500' : 'bg-[#1A1A1A]/20'}`} />
-                    <span className="font-extrabold text-[#1A1A1A]">{d.label || d.hostname || 'Tanpa nama'}</span>
+                    <Link href={`/admin/booths/${d.id}`} className="font-extrabold text-[#1A1A1A] underline decoration-[#1A1A1A]/20 underline-offset-4 hover:decoration-[#1A1A1A]">{d.label || d.hostname || 'Tanpa nama'}</Link>
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${STATUS_STYLE[d.status]}`}>
                       {STATUS_LABEL[d.status]}{d.lock_reason === 'clone' ? ' (identitas ganda)' : ''}
                     </span>
