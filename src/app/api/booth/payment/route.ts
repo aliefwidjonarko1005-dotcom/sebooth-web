@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (typeof orderId !== "string" || !ORDER_ID.test(orderId) || (op !== "create" && op !== "status")) {
     return signedJson(PATH, { ok: false, error: "Invalid order" });
   }
-  if (op === "create" && (typeof amount !== "number" || !Number.isInteger(amount) || amount < 1000 || amount > 50_000_000)) {
+  if (op === "create" && (typeof amount !== "number" || !Number.isInteger(amount) || amount < 1 || amount > 50_000_000)) {
     return signedJson(PATH, { ok: false, error: "Invalid amount" });
   }
 
