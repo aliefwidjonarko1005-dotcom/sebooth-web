@@ -34,6 +34,7 @@ import { ClaimSessionModal } from '@/components/profile/ClaimSessionModal'
 import { BookshelfView } from '@/components/profile/BookshelfView'
 import { ProfileDock } from '@/components/profile/ProfileDock'
 import { SessionOptionsModal } from '@/components/profile/SessionOptionsModal'
+import { dropAllBoothSessions } from '@/lib/boothSession'
 
 export default function MyPhotosPage() {
   const router = useRouter()
@@ -281,6 +282,7 @@ export default function MyPhotosPage() {
     if (isLoggingOut) return
     setIsLoggingOut(true)
     try {
+      await dropAllBoothSessions()
       await supabase.auth.signOut()
       router.push('/login')
     } catch (err) {

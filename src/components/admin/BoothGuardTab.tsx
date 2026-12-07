@@ -41,7 +41,7 @@ const STATUS_LABEL: Record<Device['status'], string> = {
 }
 const ACTION_LABEL: Record<BoothAction, string> = {
   approve: 'Approve', lock: 'Kunci', unlock: 'Buka kunci', revoke: 'Cabut',
-  set_config: 'Ubah config', restart: 'Restart', update: 'Update',
+  set_config: 'Ubah config', restart: 'Restart', update: 'Update', grant_session: 'Login booth', end_session: 'Logout booth',
 }
 
 function newCommand(deviceId: string, action: BoothAction, params: Record<string, unknown>): BoothCommand {

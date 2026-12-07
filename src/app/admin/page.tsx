@@ -15,6 +15,7 @@ import UserClaimsMonitorTab from '@/components/admin/UserClaimsMonitorTab'
 import SessionLookupTab from '@/components/admin/SessionLookupTab'
 import QueueOperatorTab from '@/components/admin/QueueOperatorTab'
 import BoothGuardTab from '@/components/admin/BoothGuardTab'
+import { dropAllBoothSessions } from '@/lib/boothSession'
 import { SeboothLoader } from "@/components/ui/SeboothLoader";
 
 type TabKey = 'insights' | 'user_claims' | 'session_lookup' | 'queue' | 'booths' | 'admins'
@@ -163,7 +164,7 @@ export default function AdminPage() {
               Lihat Galeri Sesi
             </Link>
             <button 
-              onClick={async () => { await supabase.auth.signOut(); router.push('/') }} 
+              onClick={async () => { await dropAllBoothSessions(); await supabase.auth.signOut(); router.push('/') }} 
               className="text-[#1A1A1A]/50 hover:text-red-600 transition-colors p-1.5 rounded-lg hover:bg-red-50 flex items-center gap-1 text-xs font-bold"
               title="Keluar dari Akun Admin"
             >

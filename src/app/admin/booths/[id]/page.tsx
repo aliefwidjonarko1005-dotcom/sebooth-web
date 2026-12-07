@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
+import { dropOtherBoothSessions, endBoothSession, hasBoothSession, sendBoothCommand, type OwnerKeyRef } from '@/lib/boothSession'
+import type { BoothAction } from '@/lib/boothGuardShared'
 
 interface Device {
   id: string
@@ -85,13 +87,17 @@ export default function BoothDetailPage() {
   const [error, setError] = useState('')
   const [signedOut, setSignedOut] = useState(false)
   const [now, setNow] = useState(0)
+  const [owner, setOwner] = useState<{ rpId: string; keys: OwnerKeyRef[] } | null>(null)
+  const [sessionUntil, setSessionUntil] = useState<number | null>(null)
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/admin/booths/${id}`, { cache: 'no-store' })
     if (res.status === 401) { setSignedOut(true); return }
     const json = await res.json().catch(() => null)
     if (!json?.success) { setError(json?.error || 'Gagal memuat booth'); return }
-    setError(''); setDevice(json.device); setDaily(json.daily); setNow(Date.now())
+    setError(''); setDevice(json.device); setDaily(json.daily); setNow(Date.now()); setOwner({ rpId: json.rpId, keys: json.ownerKeys })
   }, [id])
 
   useEffect(() => {
@@ -101,6 +107,32 @@ export default function BoothDetailPage() {
   }, [load])
 
   const days = useMemo(() => lastDays(daily), [daily])
+
+  // One booth session at a time: opening this booth forgets the others
+  useEffect(() => {
+    dropOtherBoothSessions(id).then(() => hasBoothSession(id)).then(setSessionUntil)
+  }, [id])
+
+  /** Everyday commands go through the booth session (passkey only the first time), the rest by passkey. */
+  const run = async (action: BoothAction, params: Record<string, unknown> = {}, done = 'Terkirim. Booth menerapkannya di heartbeat berikutnya (≤30 dtk).') => {
+    if (!owner) return
+    setBusy(action); setMsg('')
+    try {
+      await sendBoothCommand({ deviceId: id, action, params, rpId: owner.rpId, ownerKeys: owner.keys })
+      setMsg(done)
+    } catch (e) {
+      setMsg(`Gagal: ${(e as Error).message}`)
+    } finally {
+      setSessionUntil(await hasBoothSession(id))
+      setBusy('')
+    }
+  }
+  const logoutBooth = async () => {
+    if (!owner) return
+    setBusy('end_session')
+    await endBoothSession(id, owner.rpId, owner.keys)
+    setSessionUntil(null); setBusy(''); setMsg('Logout booth terkirim.')
+  }
 
   if (signedOut) {
     return (
@@ -157,6 +189,28 @@ export default function BoothDetailPage() {
                   sub={[camera.aperture && `f/${camera.aperture}`, camera.shutterSpeed, camera.whiteBalance].filter(Boolean).join(' · ') || undefined}
                 />
               )}
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-[#1A1A1A]/10 space-y-3">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <h2 className="font-bold">Kontrol booth</h2>
+                <span className="text-[12px] text-[#1A1A1A]/60">
+                  {sessionUntil
+                    ? `Login booth aktif sampai ${new Date(sessionUntil).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`
+                    : 'Belum login: perintah pertama meminta passkey sekali'}
+                </span>
+              </div>
+              <div className="flex gap-2 flex-wrap">
+                <button disabled={!!busy || device.status !== 'approved'} onClick={() => run('restart')} className="h-10 px-4 rounded-xl text-sm font-bold bg-[#1A1A1A] text-white disabled:opacity-40">
+                  {busy === 'restart' ? 'Mengirim…' : 'Restart app'}
+                </button>
+                {sessionUntil && (
+                  <button disabled={!!busy} onClick={logoutBooth} className="h-10 px-4 rounded-xl text-sm font-bold border border-[#1A1A1A]/20 disabled:opacity-40">
+                    Logout booth
+                  </button>
+                )}
+              </div>
+              {msg && <p className={`text-[12px] ${msg.startsWith('Gagal') ? 'text-red-600' : 'text-[#1A1A1A]/70'}`}>{msg}</p>}
             </div>
 
             <div className="grid md:grid-cols-2 gap-4">

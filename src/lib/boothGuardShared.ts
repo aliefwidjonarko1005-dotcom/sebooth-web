@@ -2,8 +2,15 @@
 // Keep canonicalJSON and parseBoothCommand identical to the kiosk's src/main/guard/protocol.ts:
 // the owner signs the hash of canonicalJSON(command), and the kiosk recomputes it byte for byte.
 
-export const BOOTH_ACTIONS = ["approve", "lock", "unlock", "revoke", "set_config", "restart", "update"] as const;
+export const BOOTH_ACTIONS = ["approve", "lock", "unlock", "revoke", "set_config", "restart", "update", "grant_session", "end_session"] as const;
 export type BoothAction = (typeof BOOTH_ACTIONS)[number];
+
+// Owner "login once per booth" (same rules as the kiosk's protocol.ts): a passkey-signed grant_session pins a
+// browser-held P-256 key; everyday actions may then be signed by it. Everything else stays passkey-only.
+export const SESSION_SIG_PREFIX = "SEBOOTH-SESSION-V1";
+export const SESSION_MAX_MS = 12 * 60 * 60 * 1000;
+export const SESSION_ACTIONS: readonly BoothAction[] = ["set_config", "restart", "end_session"];
+export interface SessionGrant { publicKey: string; expiresAt: number }
 
 export interface BoothCommand {
   v: 1;

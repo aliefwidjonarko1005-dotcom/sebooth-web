@@ -27,3 +27,15 @@ returns void language sql as $$
     updated_at = now();
 $$;
 revoke all on function public.booth_daily_note(uuid, date, int, int) from public, anon, authenticated;
+
+-- Applied 2026-12-07 (migration booth_owner_sessions): owner session keys (see src/lib/boothSession.ts)
+create table if not exists public.booth_sessions (
+  device_id uuid not null references public.booth_devices(id) on delete cascade,
+  public_key text not null,
+  expires_at timestamptz not null,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  primary key (device_id, public_key)
+);
+alter table public.booth_sessions enable row level security;
+revoke all on public.booth_sessions from anon, authenticated;

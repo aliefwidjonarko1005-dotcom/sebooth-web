@@ -11,7 +11,7 @@
 
 import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { canonicalJSON, type BoothCommand } from "./boothGuardShared";
+import { canonicalJSON, SESSION_ACTIONS, SESSION_MAX_MS, SESSION_SIG_PREFIX, type BoothCommand, type SessionGrant } from "./boothGuardShared";
 import { sendPushToUser, type PushPayload } from "./queue/pushSender";
 import { hasValidWebhookSecret } from "./apiSecurity";
 
@@ -37,7 +37,8 @@ export interface OwnerKeyPin {
 
 export type OwnerAssertion =
   | { type: "passkey"; credentialId: string; authenticatorData: string; clientDataJSON: string; signature: string }
-  | { type: "recovery"; signature: string };
+  | { type: "recovery"; signature: string }
+  | { type: "session"; publicKey: string; signature: string }; // base64url IEEE-P1363 ECDSA-SHA256
 
 // ── Supabase (service role only; the booth tables have no public grants) ─────────
 
@@ -121,8 +122,19 @@ export function verifyOwnerAssertion(
   a: OwnerAssertion,
   pins: OwnerKeyPin[],
   recoveryKeys: string[],
+  grants: SessionGrant[] = [],
 ): string | null {
   try {
+    if (a?.type === "session") {
+      if (!SESSION_ACTIONS.includes(cmd.action)) return "this action needs the owner passkey";
+      const grant = grants.find((g) => g.publicKey === a.publicKey);
+      if (!grant) return "no session for this key";
+      if (grant.expiresAt < Date.now()) return "session expired";
+      const key = createPublicKey({ key: Buffer.from(a.publicKey, "base64"), format: "der", type: "spki" });
+      const ok = verify("sha256", Buffer.from(`${SESSION_SIG_PREFIX}
+${canonicalJSON(cmd)}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(a.signature, "base64url"));
+      return ok ? null : "session signature does not verify";
+    }
     if (a?.type === "recovery") {
       const msg = Buffer.from(`${RECOVERY_SIG_PREFIX}\n${canonicalJSON(cmd)}`);
       const sig = Buffer.from(a.signature, "base64");
@@ -270,3 +282,28 @@ export async function notifyOwners(svc: SupabaseClient, payload: PushPayload): P
     console.error("[BoothGuard] notifyOwners failed:", e);
   }
 }
+
+/** The grant carried by a verified grant_session command, or null when its params are unusable (same checks as the kiosk). */
+export function sessionGrantFrom(cmd: BoothCommand): SessionGrant | null {
+  const { publicKey, expiresAt } = cmd.params as { publicKey?: unknown; expiresAt?: unknown };
+  if (typeof publicKey !== "string" || publicKey.length > 400 || typeof expiresAt !== "number") return null;
+  if (expiresAt <= cmd.issuedAt || expiresAt - cmd.issuedAt > SESSION_MAX_MS) return null;
+  try {
+    const key = createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" });
+    if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") return null;
+  } catch {
+    return null;
+  }
+  return { publicKey, expiresAt };
+}
+
+/** Owner session keys this booth currently accepts (booth_sessions). */
+export async function loadSessionGrants(svc: SupabaseClient, deviceId: string): Promise<SessionGrant[]> {
+  const { data } = await svc
+    .from("booth_sessions")
+    .select("public_key, expires_at")
+    .eq("device_id", deviceId)
+    .gt("expires_at", new Date().toISOString());
+  return (data || []).map((r: { public_key: string; expires_at: string }) => ({ publicKey: r.public_key, expiresAt: new Date(r.expires_at).getTime() }));
+}
+

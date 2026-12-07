@@ -4,7 +4,9 @@ import { parseBoothCommand } from "@/lib/boothGuardShared";
 import {
   guardServiceClient,
   loadOwnerPins,
+  loadSessionGrants,
   recoveryKeysFromEnv,
+  sessionGrantFrom,
   verifyOwnerAssertion,
   type OwnerAssertion,
 } from "@/lib/boothGuard";
@@ -38,11 +40,14 @@ export async function POST(req: NextRequest) {
   if (!command || !assertion) return Response.json({ success: false, error: "Invalid command" }, { status: 400 });
   if (command.expiresAt < Date.now()) return Response.json({ success: false, error: "Command expired" }, { status: 400 });
 
-  const reason = verifyOwnerAssertion(command, assertion, await loadOwnerPins(svc), recoveryKeysFromEnv());
+  const reason = verifyOwnerAssertion(command, assertion, await loadOwnerPins(svc), recoveryKeysFromEnv(), await loadSessionGrants(svc, command.deviceId));
   if (reason) return Response.json({ success: false, error: `Owner signature rejected: ${reason}` }, { status: 403 });
 
   const { data: device } = await svc.from("booth_devices").select("id").eq("id", command.deviceId).maybeSingle();
   if (!device) return Response.json({ success: false, error: "Unknown booth" }, { status: 404 });
+
+  const grant = command.action === "grant_session" ? sessionGrantFrom(command) : null;
+  if (command.action === "grant_session" && !grant) return Response.json({ success: false, error: "Bad session key" }, { status: 400 });
 
   const { error } = await svc.from("booth_commands").insert({
     id: command.id,
@@ -54,6 +59,20 @@ export async function POST(req: NextRequest) {
   if (error) {
     const dup = error.code === "23505";
     return Response.json({ success: false, error: dup ? "Command already sent" : "Could not store command" }, { status: dup ? 409 : 500 });
+  }
+
+  // Mirror the booth's session list (it applies the same rules from the signed command itself)
+  if (grant) {
+    await svc.from("booth_sessions").upsert({
+      device_id: command.deviceId,
+      public_key: grant.publicKey,
+      expires_at: new Date(grant.expiresAt).toISOString(),
+      created_by: admin.id,
+    });
+  } else if (command.action === "end_session") {
+    await svc.from("booth_sessions").delete().eq("device_id", command.deviceId).eq("public_key", String(command.params.publicKey || ""));
+  } else if (command.action === "lock" || command.action === "revoke") {
+    await svc.from("booth_sessions").delete().eq("device_id", command.deviceId);
   }
 
   const next = STATUS_AFTER[command.action];
