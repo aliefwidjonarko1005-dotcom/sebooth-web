@@ -68,7 +68,7 @@ export function verifyDeviceSignature(spkiB64: string, path: string, raw: string
 }
 
 let serverKey: KeyObject | null | undefined;
-function serverSigningKey(): KeyObject | null {
+export function serverSigningKey(): KeyObject | null {
   if (serverKey === undefined) {
     const k = process.env.BOOTH_SIGNING_KEY;
     try {
