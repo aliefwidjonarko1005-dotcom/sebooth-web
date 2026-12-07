@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
     return Response.json({ success: false, error: "Bad signature" }, { status: 401 });
   }
 
-  const status = body.status && typeof body.status === "object" && JSON.stringify(body.status).length < 4000 ? body.status : null;
+  const status = body.status && typeof body.status === "object" && JSON.stringify(body.status).length < 8000 ? body.status : null;
   // Conditional update: only one of two concurrent copies can move the counter forward.
   const { data: advanced } =
     fingerprint === device.fingerprint

@@ -30,6 +30,51 @@ const STATUS_STYLE: Record<Device['status'], string> = {
 }
 const RANGE = 30
 
+// Canon values the booth accepts (sebooth-vertical src/shared/canonExposure.ts)
+const ISO = ['100', '125', '160', '200', '250', '320', '400', '500', '640', '800', '1000', '1250', '1600', '2000', '2500', '3200', '4000', '5000', '6400', '8000', '10000', '12800', '16000', '20000', '25600']
+const SHUTTER = ['1/30', '1/40', '1/50', '1/60', '1/80', '1/100', '1/125', '1/160', '1/200', '1/250', '1/320', '1/400', '1/500', '1/640', '1/800', '1/1000', '1/1250', '1/1600', '1/2000', '1/2500', '1/3200', '1/4000']
+type Preset = 'indoor' | 'outdoor' | 'manual'
+interface Exposure {
+  preset: Preset
+  indoor?: { iso: string; shutter: string }
+  outdoor?: { iso: string; shutter: string }
+  lastApplied?: { iso: string; shutter: string; ok: boolean; at: number } | null
+}
+
+/** ISO + shutter for the Canon. Indoor/outdoor are saved on the booth (applied on every camera connect); manual is live only. */
+function CameraCard({ exposure, disabled, busy, onSend }: { exposure: Exposure; disabled: boolean; busy: boolean; onSend: (p: { preset: Preset; iso: string; shutter: string }) => void }) {
+  const [preset, setPreset] = useState<Preset>(exposure.preset)
+  const base = (preset !== 'manual' && exposure[preset]) || exposure.lastApplied || { iso: '400', shutter: '1/125' }
+  const [edit, setEdit] = useState<{ iso: string; shutter: string } | null>(null)
+  const v = edit || base
+  const sel = 'h-10 px-3 rounded-xl border border-[#1A1A1A]/20 bg-white text-sm'
+  const last = exposure.lastApplied
+  return (
+    <div className="bg-white p-5 rounded-2xl border border-[#1A1A1A]/10 space-y-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h2 className="font-bold">Setting kamera</h2>
+        <span className="text-[12px] text-[#1A1A1A]/60">
+          Aktif di booth: {exposure.preset === 'manual' ? 'manual (dari kamera)' : exposure.preset}
+          {last && ` · terakhir dikirim ISO ${last.iso} ${last.shutter} ${last.ok ? '(terpasang)' : '(kamera tidak terpasang)'}`}
+        </span>
+      </div>
+      <div className="flex gap-2 flex-wrap items-center">
+        <select className={sel} value={preset} onChange={e => { setPreset(e.target.value as Preset); setEdit(null) }}>
+          <option value="indoor">Preset indoor (disimpan)</option>
+          <option value="outdoor">Preset outdoor (disimpan)</option>
+          <option value="manual">Sekali pasang (tidak disimpan)</option>
+        </select>
+        <label className="text-sm">ISO <select className={sel} value={v.iso} onChange={e => setEdit({ ...v, iso: e.target.value })}>{ISO.map(x => <option key={x}>{x}</option>)}</select></label>
+        <label className="text-sm">Shutter <select className={sel} value={v.shutter} onChange={e => setEdit({ ...v, shutter: e.target.value })}>{SHUTTER.map(x => <option key={x}>{x}</option>)}</select></label>
+        <button disabled={disabled} onClick={() => onSend({ preset, ...v })} className="h-10 px-4 rounded-xl text-sm font-bold bg-primary text-white disabled:opacity-40">
+          {busy ? 'Mengirim…' : 'Pasang'}
+        </button>
+      </div>
+      <p className="text-[11px] text-[#1A1A1A]/50">Dial kamera harus di M. Aperture dan white balance diatur di kamera.</p>
+    </div>
+  )
+}
+
 function ago(iso: string | null): string {
   if (!iso) return 'belum pernah'
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000)
@@ -75,6 +120,127 @@ function Stat({ label, value, sub, alert }: { label: string; value: string; sub?
       <p className="text-[12px] text-[#1A1A1A]/60">{label}</p>
       <p className={`text-2xl font-extrabold mt-1 ${alert ? 'text-red-600' : 'text-[#1A1A1A]'}`}>{value}</p>
       {sub && <p className="text-[11px] text-[#1A1A1A]/50 mt-0.5">{sub}</p>}
+    </div>
+  )
+}
+
+interface TestPhoto { image: string; takenAt: string; exposure: { preset?: string; lastApplied?: { iso: string; shutter: string } | null } | null }
+
+/** Owner test capture: the booth takes one photo and uploads it here, so ISO/shutter can be checked remotely. */
+function TestPhotoCard({ id, status, disabled, busy, onShoot }: { id: string; status: { at: number; ok: boolean; error?: string } | null; disabled: boolean; busy: boolean; onShoot: () => void }) {
+  const [photo, setPhoto] = useState<TestPhoto | null>(null)
+  const at = status?.at ?? 0
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/admin/booths/${id}/test-photo`, { cache: 'no-store' })
+      .then(r => r.json())
+      .then(j => { if (alive && j?.success) setPhoto(j.photo) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [id, at])
+  const exp = photo?.exposure?.lastApplied
+  return (
+    <div className="bg-white p-5 rounded-2xl border border-[#1A1A1A]/10 space-y-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h2 className="font-bold">Foto tes</h2>
+        <button disabled={disabled} onClick={onShoot} className="h-10 px-4 rounded-xl text-sm font-bold bg-[#1A1A1A] text-white disabled:opacity-40">
+          {busy ? 'Mengirim…' : 'Jepret foto tes'}
+        </button>
+      </div>
+      {status && !status.ok && <p className="text-[12px] text-red-600">Foto tes terakhir gagal: {status.error || 'tidak diketahui'}</p>}
+      {photo ? (
+        <figure className="space-y-1">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`data:image/jpeg;base64,${photo.image}`} alt="Foto tes booth" className="max-h-[480px] rounded-xl border border-[#1A1A1A]/10" />
+          <figcaption className="text-[12px] text-[#1A1A1A]/60">
+            {new Date(photo.takenAt).toLocaleString('id-ID')} · preset {photo.exposure?.preset || '-'}{exp ? ` · terakhir dipasang ISO ${exp.iso} ${exp.shutter}` : ''}
+          </figcaption>
+        </figure>
+      ) : (
+        <p className="text-[12px] text-[#1A1A1A]/50">Belum ada foto tes. Jangan jepret saat ada pelanggan di booth; foto muncul ±30–60 dtk setelah dikirim.</p>
+      )}
+    </div>
+  )
+}
+
+interface LibFrame { id: string; name: string; sha256: string; size: number; created_at: string }
+
+/** Frame library (files from the booth app's Admin › Frames › Export ke web) and install on this booth. */
+function FramesCard({ status, disabled, busy, onInstall }: {
+  status: { frameId: string; result: string; at: number } | null
+  disabled: boolean
+  busy: boolean
+  onInstall: (f: LibFrame) => void
+}) {
+  const [frames, setFrames] = useState<LibFrame[]>([])
+  const [note, setNote] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const list = useCallback(async () => {
+    const j = await fetch('/api/admin/frames', { cache: 'no-store' }).then(r => r.json()).catch(() => null)
+    if (j?.success) setFrames(j.frames)
+  }, [])
+  useEffect(() => { const t = setTimeout(list, 0); return () => clearTimeout(t) }, [list])
+
+  const upload = async (file: File) => {
+    setUploading(true); setNote('')
+    try {
+      const bytes = await file.arrayBuffer()
+      const bundle = JSON.parse(new TextDecoder().decode(bytes))
+      if (bundle?.kind !== 'sebooth-frame' || !bundle.frame) throw new Error('Bukan file frame Sebooth (.sebooth-frame.json)')
+      const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('')
+      const name = String(bundle.frame.name || file.name.replace(/\.sebooth-frame\.json$/, ''))
+      const made = await fetch('/api/admin/frames', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, sha256, size: bytes.byteLength }) }).then(r => r.json())
+      if (!made?.success) throw new Error(made?.error || 'Gagal')
+      const put = await fetch(made.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: file })
+      if (!put.ok) throw new Error(`Upload HTTP ${put.status}`)
+      const ok = await fetch(`/api/admin/frames/${made.id}`, { method: 'POST' }).then(r => r.json())
+      if (!ok?.success) throw new Error(ok?.error || 'Gagal')
+      setNote(`"${name}" terupload.`)
+      await list()
+    } catch (e) {
+      setNote(`Gagal: ${(e as Error).message}`)
+    } finally {
+      setUploading(false)
+    }
+  }
+  const remove = async (f: LibFrame) => {
+    await fetch(`/api/admin/frames/${f.id}`, { method: 'DELETE' }).catch(() => {})
+    await list()
+  }
+  const installed = status && frames.find(f => f.id === status.frameId)
+
+  return (
+    <div className="bg-white p-5 rounded-2xl border border-[#1A1A1A]/10 space-y-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <h2 className="font-bold">Frame</h2>
+        <label className={`h-10 px-4 inline-flex items-center rounded-xl text-sm font-bold border border-[#1A1A1A]/20 cursor-pointer ${uploading ? 'opacity-40 pointer-events-none' : ''}`}>
+          {uploading ? 'Mengupload…' : 'Upload frame'}
+          <input type="file" accept=".json,application/json" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) upload(f) }} />
+        </label>
+      </div>
+      <p className="text-[11px] text-[#1A1A1A]/50">Buat frame di app laptop, lalu Admin › Frames › Export ke web. Upload file .sebooth-frame.json di sini.</p>
+      {status && (
+        <p className={`text-[12px] ${status.result === 'ok' ? 'text-emerald-700' : 'text-red-600'}`}>
+          Pasang terakhir: {installed?.name || status.frameId.slice(0, 8)} · {status.result === 'ok' ? 'terpasang' : status.result} · {new Date(status.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+        </p>
+      )}
+      {note && <p className={`text-[12px] ${note.startsWith('Gagal') ? 'text-red-600' : 'text-[#1A1A1A]/70'}`}>{note}</p>}
+      {frames.length === 0 ? (
+        <p className="text-[12px] text-[#1A1A1A]/50">Belum ada frame di web.</p>
+      ) : (
+        <ul className="divide-y divide-[#1A1A1A]/5">
+          {frames.map(f => (
+            <li key={f.id} className="py-2 flex items-center gap-3 flex-wrap">
+              <span className="font-bold text-sm flex-1 min-w-40">{f.name}</span>
+              <span className="text-[12px] text-[#1A1A1A]/50">{(f.size / 1048576).toFixed(1)} MB · {new Date(f.created_at).toLocaleDateString('id-ID')}</span>
+              <button disabled={disabled} onClick={() => onInstall(f)} className="h-9 px-3 rounded-xl text-sm font-bold bg-primary text-white disabled:opacity-40">
+                {busy ? 'Mengirim…' : 'Pasang ke booth ini'}
+              </button>
+              <button onClick={() => remove(f)} className="h-9 px-3 rounded-xl text-sm border border-[#1A1A1A]/20">Hapus</button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -146,7 +312,7 @@ export default function BoothDetailPage() {
   const st = device?.last_status || {}
   const online = !!device?.last_seen && now - new Date(device.last_seen).getTime() < 90_000
   const paper = st.paper as { remaining?: number; at?: number } | null | undefined
-  const camera = (st.cameraSettings || null) as Record<string, string> | null
+  const exposure = (st.exposure || null) as Exposure | null
   const total = days.reduce((a, d) => ({ sessions: a.sessions + d.sessions, paper: a.paper + d.paper_used }), { sessions: 0, paper: 0 })
 
   return (
@@ -182,13 +348,6 @@ export default function BoothDetailPage() {
               <Stat label="Printer" value={st.printerReady ? 'Siap' : 'Tidak siap'} sub={String(st.printerName ?? '-')} alert={!st.printerReady} />
               <Stat label="Nyala sejak" value={`${String(st.uptimeMin ?? 0)} mnt`} sub={`layar ${String(st.guardState ?? '?')}`} />
               <Stat label="Kertas terpakai" value={`${total.paper} lembar`} sub={`dalam ${RANGE} hari`} />
-              {camera && (
-                <Stat
-                  label="Setting kamera"
-                  value={`ISO ${camera.iso || '-'}`}
-                  sub={[camera.aperture && `f/${camera.aperture}`, camera.shutterSpeed, camera.whiteBalance].filter(Boolean).join(' · ') || undefined}
-                />
-              )}
             </div>
 
             <div className="bg-white p-5 rounded-2xl border border-[#1A1A1A]/10 space-y-3">
@@ -212,6 +371,33 @@ export default function BoothDetailPage() {
               </div>
               {msg && <p className={`text-[12px] ${msg.startsWith('Gagal') ? 'text-red-600' : 'text-[#1A1A1A]/70'}`}>{msg}</p>}
             </div>
+
+            {exposure ? (
+              <CameraCard
+                key={exposure.preset}
+                exposure={exposure}
+                disabled={!!busy || device.status !== 'approved'}
+                busy={busy === 'camera_settings'}
+                onSend={p => run('camera_settings', p)}
+              />
+            ) : (
+              <p className="text-[12px] text-[#1A1A1A]/50">Setting kamera muncul setelah booth diupdate ke versi yang mengirim data kamera.</p>
+            )}
+
+            <FramesCard
+              status={(st.frameInstall || null) as { frameId: string; result: string; at: number } | null}
+              disabled={!!busy || device.status !== 'approved'}
+              busy={busy === 'install_frame'}
+              onInstall={f => run('install_frame', { frameId: f.id, sha256: f.sha256, activate: true }, `"${f.name}" dikirim. Booth mengunduh dan memasangnya di heartbeat berikutnya.`)}
+            />
+
+            <TestPhotoCard
+              id={id}
+              status={(st.testPhoto || null) as { at: number; ok: boolean; error?: string } | null}
+              disabled={!!busy || device.status !== 'approved' || !online}
+              busy={busy === 'test_capture'}
+              onShoot={() => run('test_capture', {}, 'Terkirim. Booth menjepret di heartbeat berikutnya, foto muncul di sini.')}
+            />
 
             <div className="grid md:grid-cols-2 gap-4">
               <div className="bg-white p-5 rounded-2xl border border-[#1A1A1A]/10">
