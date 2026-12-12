@@ -1,4 +1,4 @@
-// Read-only check of _harness/sql/queue-privacy.sql, as the public anon key sees the database.
+// Read-only check of the rules in _harness/sql/, as the public anon key sees the database.
 // HEAD requests only: just status codes and row counts come back, never any values.
 //
 // Usage: node scripts/verify_queue_privacy.mjs
@@ -34,6 +34,10 @@ const checks = [
   ['push_subscriptions', 'push_subscriptions', '*', 'refused'],
   ['queue_tickets, venue screen columns', 'queue_tickets', 'event_id,queue_number,display_name,status,called_at,completed_at,is_checked_in', 'allowed'],
   ['queue_events', 'queue_events', '*', 'allowed'],
+  ['admins', 'admins', '*', 'refused'],
+  ['site_content', 'site_content', '*', 'allowed'],
+  ['news', 'news', '*', 'allowed'],
+  ['instagram_posts', 'instagram_posts', '*', 'allowed'],
 ]
 
 let failed = 0
