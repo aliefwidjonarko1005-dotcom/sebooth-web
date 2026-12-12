@@ -27,8 +27,11 @@ const AUTH_ERRORS: Record<string, string> = {
 
 /** Supabase answers in English. Say what went wrong and how to fix it, in the site's language. */
 export function authErrorMessage(err: unknown, fallback: string): string {
-  const code = (err as { code?: string } | null)?.code
-  return (code && AUTH_ERRORS[code]) || fallback
+  const { code, status } = (err ?? {}) as { code?: string; status?: number }
+  if (code && AUTH_ERRORS[code]) return AUTH_ERRORS[code]
+  // A 5xx means the request arrived, so the visitor's connection is fine
+  if (status && status >= 500) return 'Server Sebooth sedang gangguan, bukan koneksimu. Coba lagi beberapa menit lagi.'
+  return fallback
 }
 
 /** Keeps where the person was heading when they switch between login and register. */
