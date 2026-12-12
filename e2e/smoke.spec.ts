@@ -47,12 +47,21 @@ test('/frames loads the webp copies, never the 4.6 MB catalogue PNGs', async ({ 
 })
 
 test('homepage sends no article data to the browser', async ({ page }) => {
-  const scripts: Promise<string>[] = []
+  const scripts = new Set<string>()
   page.on('response', (res) => {
-    if (res.url().includes('/_next/static/chunks/') && res.url().endsWith('.js')) scripts.push(res.text())
+    // Pathname, because Vercel adds ?dpl=… to these urls, and serves them from /_next/static/immutable/chunks/
+    const { pathname } = new URL(res.url())
+    if (/^\/_next\/static\/(.+\/)?chunks\/.+\.js$/.test(pathname)) scripts.add(res.url())
   })
   await page.goto('/', { waitUntil: 'networkidle' })
-  const bodies = await Promise.all(scripts)
+  // Read after loading: reading inside the listener fails the test when a late script arrives as it ends
+  const bodies = await Promise.all(
+    [...scripts].map(async (url) => {
+      const res = await page.request.get(url)
+      expect(res.ok(), url).toBe(true)
+      return res.text()
+    }),
+  )
   expect(bodies.length).toBeGreaterThan(0)
   // A field only the full article data has: the home slide receives just the card fields, as props
   expect(bodies.some((b) => b.includes('metaDescription'))).toBe(false)
